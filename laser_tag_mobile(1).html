@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07111f">
+<title>Laser Tag Mobile</title>
+<style>
+:root{--cyan:#35e7ff;--pink:#ff426d;--bg:#07111f}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:#fff;font-family:Arial,Helvetica,sans-serif;touch-action:manipulation}
+button,input{font:inherit}
+button{border:0;border-radius:14px;padding:14px 18px;font-weight:800;color:#06111c;background:var(--cyan);box-shadow:0 0 18px #35e7ff55}
+button:disabled{opacity:.4}
+.screen{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:22px;overflow:auto}
+.screen.active{display:flex}
+.panel{width:min(440px,100%);background:#101f31;border:1px solid #35e7ff55;border-radius:22px;padding:22px;box-shadow:0 0 35px #0009}
+h1{margin:0 0 8px;font-size:30px;letter-spacing:1px;color:var(--cyan)}
+p{color:#b9c8d8;line-height:1.4}
+input{width:100%;padding:15px;border-radius:12px;border:1px solid #466078;background:#07111f;color:white;text-align:center;font-size:22px;letter-spacing:5px;text-transform:uppercase;margin:8px 0 14px}
+.actions{display:grid;gap:12px;margin-top:18px}
+.small{font-size:12px;color:#91a7bb}
+#game{position:absolute;inset:0;background:#000;display:none}
+#camera{position:absolute;width:100%;height:100%;object-fit:cover}
+#overlay{position:absolute;inset:0;pointer-events:none}
+.topbar{position:absolute;top:env(safe-area-inset-top,10px);left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.hudbox{background:#07111fce;border:1px solid #35e7ff88;border-radius:12px;padding:9px 12px;font-weight:800;text-shadow:0 0 8px #35e7ff}
+#scoreboard{position:absolute;top:72px;left:12px;background:#07111fce;border:1px solid #35e7ff66;border-radius:12px;padding:8px 12px;font-size:13px;max-width:65%}
+#reticle{position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);width:100px;height:100px;border:2px solid #35e7ff;border-radius:50%;box-shadow:0 0 16px #35e7ff;display:grid;place-items:center}
+#reticle:before,#reticle:after{content:"";position:absolute;background:#35e7ff}
+#reticle:before{width:130px;height:2px}#reticle:after{height:130px;width:2px}
+#dot{width:8px;height:8px;background:#fff;border-radius:50%;z-index:1;box-shadow:0 0 12px white}
+#scan{position:absolute;bottom:112px;left:50%;transform:translateX(-50%);background:#07111fce;border:1px solid #35e7ff77;border-radius:12px;padding:8px 12px;font-size:12px;white-space:nowrap}
+.controls{position:absolute;bottom:calc(14px + env(safe-area-inset-bottom,0px));left:14px;right:14px;display:flex;justify-content:space-between;align-items:end;gap:10px}
+#fire{width:116px;height:82px;border-radius:22px;background:var(--pink);color:white;font-size:18px;box-shadow:0 0 24px #ff426d88}
+#reload{background:#d7e7f7;padding:13px}
+#colorPick{background:#07111fdd;color:white;border:1px solid #35e7ff88;padding:10px;border-radius:12px}
+#flash{position:absolute;inset:0;background:#ff244455;opacity:0;pointer-events:none}
+#toast{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);font-size:24px;font-weight:900;text-shadow:0 2px 12px black;opacity:0;pointer-events:none}
+#result{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#06101eeb;padding:20px;text-align:center}
+#result .panel{max-width:380px}
+@media (orientation:landscape){.controls{left:22px;right:22px}#fire{height:72px}#scan{bottom:100px}}
+</style>
+</head>
+<body>
+<section id="home" class="screen active">
+ <div class="panel">
+  <h1>LASER TAG</h1><strong>MOBILE ARENA</strong>
+  <p>Use a câmera para localizar cartões-alvo coloridos. Jogue com amigos pela mesma sala e some pontos em tempo real.</p>
+  <label for="modePick">Modo de jogo</label>
+  <select id="modePick" style="width:100%;padding:13px;border-radius:12px;background:#07111f;color:white;border:1px solid #466078;margin-top:8px">
+   <option value="group">Sala com vários amigos</option>
+   <option value="duel">1 contra 1</option>
+  </select>
+  <div class="actions">
+   <button id="create">CRIAR SALA</button>
+   <button id="showJoin">ENTRAR NA SALA</button>
+  </div>
+  <div id="joinArea" style="display:none;margin-top:16px">
+   <label for="roomInput">Código da sala</label>
+   <input id="roomInput" maxlength="4" placeholder="ABCD" autocomplete="off">
+   <button id="join" style="width:100%">CONECTAR</button>
+  </div>
+  <p class="small">A câmera precisa de uma conexão HTTPS. Para jogar, todos devem usar o mesmo código de sala.</p>
+  <div id="status" class="small" aria-live="polite"></div>
+ </div>
+</section>
+<div id="game">
+ <video id="camera" autoplay playsinline muted></video>
+ <canvas id="canvas" hidden></canvas>
+ <div id="overlay">
+  <div class="topbar">
+   <div class="hudbox">PONTOS: <span id="myScore">0</span></div>
+   <div class="hudbox">SALA: <span id="roomLabel">----</span></div>
+   <div class="hudbox"><span id="ammo">10</span>/10</div>
+  </div>
+  <div id="scoreboard">Aguardando jogadores...</div>
+  <div id="reticle"><div id="dot"></div></div>
+  <div id="scan">ALVO: <span id="targetName">VERMELHO</span> · <span id="detected">procurando cartão...</span></div>
+  <div class="controls">
+   <select id="colorPick" aria-label="Cor do cartão-alvo">
+    <option value="red">Alvo vermelho</option><option value="blue">Alvo azul</option>
+    <option value="green">Alvo verde</option><option value="yellow">Alvo amarelo</option>
+   </select>
+   <button id="reload">RECARREGAR</button>
+   <button id="fire">ATIRAR</button>
+  </div>
+ </div>
+ <div id="flash"></div><div id="toast"></div>
+ <div id="result"><div class="panel"><h1>FIM DE JOGO</h1><h2 id="winner">Vencedor</h2><p id="finalScores"></p><button id="again">VOLTAR AO MENU</button></div></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(()=> {
+ const $=id=>document.getElementById(id);
+ const SUPABASE_URL='https://idkufnhrmymjinlhnaiv.supabase.co';
+ const SUPABASE_KEY='sb_publishable_mOZHJMibTxw2ma-VjZ6XiQ_te-4ett2';
+ const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+ const colors={red:{name:'VERMELHO',r:210,g:35,b:45},blue:{name:'AZUL',r:35,g:95,b:220},green:{name:'VERDE',r:35,g:180,b:75},yellow:{name:'AMARELO',r:225,g:195,b:30}};
+ let user=null,roomRow=null,channel=null,host=false,room='',myId='',scores={},players=[],ammo=10,playing=false,scanTimer=null,matchTimer=null,audio=null;
+ const status=t=>$('status').textContent=t;
+ function beep(freq=600,duration=.12,type='sawtooth',gain=.06){
+  try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();const o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.value=freq;g.gain.value=gain;o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+duration)}catch(e){}
+ }
+ function showToast(t){$('toast').textContent=t;$('toast').style.opacity=1;setTimeout(()=>$('toast').style.opacity=0,650)}
+ function setScoreboard(){
+  const entries=[...players].sort((a,b)=>(b.score||0)-(a.score||0));
+  $('scoreboard').innerHTML=entries.map(p=>`${p.user_id===user?.id?'Você':escapeHtml(p.nickname)}: <b>${p.score||0}</b>`).join('<br>')||'Aguardando jogadores...';
+  const mine=players.find(p=>p.user_id===user?.id);$('myScore').textContent=mine?.score||0;
+ }
+ function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+ async function refreshPlayers(){
+  if(!roomRow)return;
+  const {data,error}=await sb.from('lt_players').select('user_id,nickname,score').eq('room_id',roomRow.id).order('joined_at');
+  if(error){status('Erro ao atualizar jogadores: '+error.message);return}
+  players=data||[];setScoreboard();
+ }
+ function subscribeRoom(){
+  if(channel)sb.removeChannel(channel);
+  channel=sb.channel('lt-room-'+roomRow.id)
+   .on('postgres_changes',{event:'*',schema:'public',table:'lt_players',filter:'room_id=eq.'+roomRow.id},()=>refreshPlayers())
+   .on('postgres_changes',{event:'UPDATE',schema:'public',table:'lt_rooms',filter:'id=eq.'+roomRow.id},payload=>{
+    if(payload.new.status==='finished')finishGame(false);
+   }).subscribe((state)=>{if(state==='SUBSCRIBED')refreshPlayers()});
+ }
+ async function ensureGuest(){
+  if(user)return user;
+  const {data,error}=await sb.auth.signInAnonymously();
+  if(error)throw new Error('Não foi possível entrar como visitante. Ative “Anonymous Sign-Ins” no Supabase Auth. Detalhe: '+error.message);
+  user=data.user;return user;
+ }
+ function makeCode(){return Math.random().toString(36).slice(2,6).toUpperCase()}
+ async function enterGame(isHost,code){
+  host=isHost;room=code;status('Conectando ao multiplayer...');
+  await ensureGuest();
+  if(isHost){
+   let created=null,lastError=null;
+   for(let i=0;i<6&&!created;i++){
+    const {data,error}=await sb.from('lt_rooms').insert({code:makeCode(),host_id:user.id,mode:$('modePick').value,status:'playing'}).select().single();
+    if(!error)created=data;else lastError=error;
+   }
+   if(!created)throw new Error('Não consegui criar a sala: '+(lastError?.message||'tente novamente'));
+   roomRow=created;room=created.code;
+   const {error}=await sb.from('lt_players').insert({room_id:roomRow.id,user_id:user.id,nickname:'Anfitrião'});
+   if(error)throw new Error('Sala criada, mas não consegui registrar o jogador: '+error.message);
+   myId='Anfitrião';
+  }else{
+   const {data:found,error}=await sb.from('lt_rooms').select('*').eq('code',code).maybeSingle();
+   if(error||!found)throw new Error('Sala não encontrada. Confira o código.');
+   if(found.status!=='playing')throw new Error('Esta partida já terminou. Peça ao anfitrião para criar outra sala.');
+   roomRow=found;
+   const {count,error:countError}=await sb.from('lt_players').select('*',{count:'exact',head:true}).eq('room_id',roomRow.id);
+   if(countError)throw new Error('Não consegui verificar a sala: '+countError.message);
+   if(roomRow.mode==='duel'&&count>=2)throw new Error('Esta sala 1 contra 1 já está cheia.');
+   const nickname='Jogador '+Math.random().toString(36).slice(2,5).toUpperCase();
+   const {error:joinError}=await sb.from('lt_players').insert({room_id:roomRow.id,user_id:user.id,nickname});
+   if(joinError)throw new Error(joinError.message.includes('duplicate')?'Você já está nesta sala.':'Não consegui entrar: '+joinError.message);
+   myId=nickname;
+  }
+  $('roomLabel').textContent=room;$('home').classList.remove('active');$('game').style.display='block';
+  $('scan').style.display='block';
+  subscribeRoom();playing=true;
+  if(isHost)startClock();
+  status('Conectado! Código da sala: '+room);
+  try{await startCamera()}catch(e){status(e.message);showToast('Permita o acesso à câmera')}
+ }
+ function startClock(){clearTimeout(matchTimer);playing=true;matchTimer=setTimeout(()=>finishGame(true),90000)}
+ async function finishGame(updateServer=true){
+  if(!playing)return;playing=false;clearTimeout(matchTimer);
+  if(updateServer&&host&&roomRow)await sb.from('lt_rooms').update({status:'finished'}).eq('id',roomRow.id);
+  await refreshPlayers();
+  const entries=[...players].sort((a,b)=>(b.score||0)-(a.score||0));
+  $('winner').textContent=entries.length?(entries[0].user_id===user?.id?'Você venceu!':`Vencedor: ${entries[0].nickname}`):'Partida encerrada';
+  $('finalScores').textContent=entries.map(p=>`${p.user_id===user?.id?'Você':p.nickname}: ${p.score} pontos`).join(' · ');
+  $('result').style.display='flex';beep(240,.4,'triangle');
+ }
+ async function startCamera(){
+  if(!navigator.mediaDevices?.getUserMedia)throw new Error('Este navegador não oferece acesso à câmera.');
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+  $('camera').srcObject=stream;await $('camera').play();
+  const c=$('canvas');c.width=160;c.height=120;
+  scanTimer=setInterval(scanCenter,220);
+ }
+ function scanCenter(){
+  const v=$('camera');if(v.readyState<2)return;
+  const c=$('canvas'),ctx=c.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(v,0,0,c.width,c.height);
+  const x=68,y=48,w=24,h=24,data=ctx.getImageData(x,y,w,h).data;
+  let sums={red:0,blue:0,green:0,yellow:0},count=0;
+  for(let i=0;i<data.length;i+=4){
+   const r=data[i],g=data[i+1],b=data[i+2];let key=null;
+   if(r>105&&r>g*1.35&&r>b*1.25)key='red';
+   else if(b>95&&b>r*1.25&&b>g*1.12)key='blue';
+   else if(g>90&&g>r*1.2&&g>b*1.15)key='green';
+   else if(r>135&&g>125&&b<105&&r>b*1.4)key='yellow';
+   if(key){sums[key]++;count++}
+  }
+  const best=Object.keys(sums).sort((a,b)=>sums[b]-sums[a])[0];
+  const detected=count>20&&sums[best]>count*.58;
+  $('detected').textContent=detected?`cartão ${colors[best].name.toLowerCase()} detectado`:'procurando cartão...';
+  $('detected').style.color=detected?'#7dff9d':'#fff';
+ }
+ $('create').onclick=async()=>{try{await enterGame(true,makeCode())}catch(e){status(e.message)}};
+ $('showJoin').onclick=()=>{$('joinArea').style.display='block';$('roomInput').focus()};
+ $('join').onclick=async()=>{const code=$('roomInput').value.trim().toUpperCase();if(!/^[A-Z0-9]{4}$/.test(code)){status('Digite um código de 4 caracteres.');return}try{await enterGame(false,code)}catch(e){status(e.message)}};
+ $('colorPick').onchange=()=>{$('targetName').textContent=colors[$('colorPick').value].name};
+ $('fire').onclick=async()=>{
+  if(!playing)return;
+  if(ammo<=0){showToast('SEM MUNIÇÃO');beep(150,.12);return}
+  ammo--;$('ammo').textContent=ammo;beep(820,.09,'sawtooth');
+  const target=$('colorPick').value,txt=$('detected').textContent;
+  if(txt.includes(colors[target].name.toLowerCase())){
+   const {error}=await sb.rpc('lt_add_score',{p_room_id:roomRow.id});
+   if(error){showToast('Erro ao salvar ponto');status(error.message)}else{showToast('+1 PONTO');beep(1050,.13,'triangle');await refreshPlayers()}
+  }else showToast('NENHUM ALVO');
+ };
+ $('reload').onclick=()=>{ammo=10;$('ammo').textContent=ammo;beep(360,.12,'square');setTimeout(()=>beep(520,.12,'square'),130);showToast('RECARREGADO')};
+ $('again').onclick=()=>{clearInterval(scanTimer);clearTimeout(matchTimer);const stream=$('camera').srcObject;if(stream)stream.getTracks().forEach(t=>t.stop());if(channel)sb.removeChannel(channel);channel=null;roomRow=null;players=[];playing=false;$('result').style.display='none';$('game').style.display='none';$('home').classList.add('active');status('Pronto para criar ou entrar em outra sala.')};
+ window.addEventListener('pagehide',()=>{clearInterval(scanTimer);clearTimeout(matchTimer);if(channel)sb.removeChannel(channel);});
+})();
+</script>
+</body>
+</html>
